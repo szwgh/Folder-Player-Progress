@@ -109,6 +109,11 @@ class PlaybackPreferences(context: Context) {
         prefs.edit().putString("active_playlist_id", id).apply()
     }
 
+    fun hasSeenSwipeGuide(): Boolean = prefs.getBoolean("has_seen_swipe_guide", false)
+    fun setSwipeGuideSeen() {
+        prefs.edit().putBoolean("has_seen_swipe_guide", true).apply()
+    }
+
     fun clearAll() {
         prefs.edit().clear().apply()
         fileProgressPrefs.edit().clear().apply()

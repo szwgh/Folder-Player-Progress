@@ -26,6 +26,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
 
 import android.content.pm.ActivityInfo
 import com.wing.folderplayer.data.prefs.OrientationPreferences
@@ -119,6 +121,20 @@ class MainActivity : ComponentActivity() {
                     val browserViewModel: com.wing.folderplayer.ui.browser.BrowserViewModel = viewModel()
                     val pagerState = rememberPagerState(pageCount = { 3 })
                     val scope = rememberCoroutineScope()
+                    val playbackPrefs = androidx.compose.runtime.remember {
+                        com.wing.folderplayer.data.prefs.PlaybackPreferences(this@MainActivity)
+                    }
+                    var showSwipeGuide by androidx.compose.runtime.remember {
+                        androidx.compose.runtime.mutableStateOf(!playbackPrefs.hasSeenSwipeGuide())
+                    }
+
+                    // If user already swipes to another page, mark guide as seen automatically
+                    LaunchedEffect(pagerState.currentPage) {
+                        if (pagerState.currentPage != 0 && showSwipeGuide) {
+                            playbackPrefs.setSwipeGuideSeen()
+                            showSwipeGuide = false
+                        }
+                    }
 
                     // Bridge State: Update browser's "playing" indicator when player state changes
                     androidx.compose.runtime.LaunchedEffect(playerViewModel.uiState) {
@@ -173,6 +189,43 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
+                    }
+
+                    if (showSwipeGuide) {
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = {
+                                playbackPrefs.setSwipeGuideSeen()
+                                showSwipeGuide = false
+                            },
+                            title = { Text("操作指引：左右滑动切换页面") },
+                            text = {
+                                androidx.compose.foundation.layout.Column(
+                                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text("本应用采用三屏左右滑动设计：")
+                                    Text("• 向左滑（第 2 页）：浏览本地或网盘文件夹，点击即可播放；长按文件夹可添加到源列表，方便听小说时一键直达。")
+                                    Text("• 继续左滑（第 3 页）：打开设置页面。")
+                                    Text("• 向右滑：返回播放页（播放中每 5 秒自动记忆单文件进度）。")
+                                }
+                            },
+                            confirmButton = {
+                                androidx.compose.material3.Button(onClick = {
+                                    playbackPrefs.setSwipeGuideSeen()
+                                    showSwipeGuide = false
+                                    scope.launch { pagerState.animateScrollToPage(1) }
+                                }) {
+                                    Text("去选文件夹")
+                                }
+                            },
+                            dismissButton = {
+                                androidx.compose.material3.TextButton(onClick = {
+                                    playbackPrefs.setSwipeGuideSeen()
+                                    showSwipeGuide = false
+                                }) {
+                                    Text("我知道了")
+                                }
+                            }
+                        )
                     }
                 }
             }

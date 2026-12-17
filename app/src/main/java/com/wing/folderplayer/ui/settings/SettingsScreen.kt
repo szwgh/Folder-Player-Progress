@@ -327,13 +327,13 @@ fun SettingsScreen(
                     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "https://github.com/wyvern3000/Folder-Player",
+                        text = "https://github.com/szwgh/Folder-Player-Progress",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold,
                         softWrap = false,
                         modifier = Modifier.clickable {
-                            uriHandler.openUri("https://github.com/wyvern3000/Folder-Player")
+                            uriHandler.openUri("https://github.com/szwgh/Folder-Player-Progress")
                         }
                     )
                 }
