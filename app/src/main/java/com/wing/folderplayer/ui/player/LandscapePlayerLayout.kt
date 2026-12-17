@@ -280,21 +280,23 @@ fun LandscapeLeftControlPanel(
                 elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
             ) {
                 if (uiState.coverUri != null) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
-                            .data(uiState.coverUri)
-                            .apply {
-                                val auth = WebDavAuthManager.authHeader
-                                if (auth != null && uiState.coverUri.toString().startsWith("http")) {
-                                    addHeader("Authorization", auth)
+                    key(uiState.currentMediaId, uiState.coverUri) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(LocalContext.current)
+                                .data(uiState.coverUri)
+                                .apply {
+                                    val auth = WebDavAuthManager.authHeader
+                                    if (auth != null && uiState.coverUri.toString().startsWith("http")) {
+                                        addHeader("Authorization", auth)
+                                    }
                                 }
-                            }
-                            .crossfade(true)
-                            .build(),
-                        contentDescription = "Album Cover",
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
-                    )
+                                .crossfade(true)
+                                .build(),
+                            contentDescription = "Album Cover",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
                 } else {
                     Box(
                         modifier = Modifier.fillMaxSize().background(Color(0xFF333333)),

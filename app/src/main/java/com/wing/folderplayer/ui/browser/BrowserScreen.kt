@@ -44,6 +44,8 @@ fun BrowserScreen(
     
     var showAddDialog by remember { mutableStateOf(false) }
     var sourceToEdit by remember { mutableStateOf<SourceConfig?>(null) }
+    var folderActionTarget by remember { mutableStateOf<MusicFile?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     
     // 1. Back Navigation: Folder Up instead of Minimize
     androidx.activity.compose.BackHandler(enabled = true) {
@@ -72,6 +74,24 @@ fun BrowserScreen(
                 viewModel.editWebDavSource(sourceToEdit!!.id, name, url, path, user, pass)
                 sourceToEdit = null
             }
+        )
+    }
+
+    if (folderActionTarget != null) {
+        val targetFolder = folderActionTarget!!
+        FolderActionBottomSheet(
+            folderName = targetFolder.name,
+            onPinToSources = {
+                val added = viewModel.pinFolderToSources(targetFolder)
+                val msg = if (added) "已添加到文件夹页: ${targetFolder.name}" else "该文件夹已在列表中"
+                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                folderActionTarget = null
+            },
+            onAddToPlaylist = {
+                folderActionTarget = null
+                viewModel.onFileLongClick(targetFolder)
+            },
+            onDismiss = { folderActionTarget = null }
         )
     }
 
@@ -106,11 +126,11 @@ fun BrowserScreen(
             TopAppBar(
                 title = { 
                     Text(
-                        if (uiState.currentPath == "ROOT") "Music Sources" 
+                        if (uiState.currentPath == "ROOT") "音乐与文件夹源" 
                         else {
                             val lastPart = uiState.currentPath.trimEnd('/').substringAfterLast('/')
                             val decoded = try { java.net.URLDecoder.decode(lastPart, "UTF-8") } catch(e: Exception) { lastPart }
-                            "${uiState.currentSource?.name ?: "Source"} > $decoded"
+                            "${uiState.currentSource?.name ?: "源"} > $decoded"
                         },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -192,7 +212,13 @@ fun BrowserScreen(
                         files = uiState.files,
                         currentlyPlayingPath = uiState.currentlyPlayingPath,
                         onFileClick = { viewModel.onFileClicked(it, onFolderPlay, onCustomPlay, onCuePlay) },
-                        onFileLongClick = { viewModel.onFileLongClick(it) },
+                        onFileLongClick = { file ->
+                            if (file.isDirectory) {
+                                folderActionTarget = file
+                            } else {
+                                viewModel.onFileLongClick(file)
+                            }
+                        },
                         modifier = Modifier.drawWithContent {
                             drawContent()
                             val first = listState.firstVisibleItemIndex
@@ -221,7 +247,7 @@ fun SortHeader(currentField: String, ascending: Boolean, onSortClick: (String) -
             .padding(horizontal = 8.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        listOf("NAME" to "Name", "DATE" to "Date", "SIZE" to "Size").forEach { (field, label) ->
+        listOf("NAME" to "名称", "DATE" to "日期", "SIZE" to "大小").forEach { (field, label) ->
             val isSelected = currentField == field
             Surface(
                 onClick = { onSortClick(field) },
@@ -255,7 +281,7 @@ fun AddWebDavDialog(
     onDismiss: () -> Unit, 
     onConfirm: (String, String, String?, String, String) -> Unit
 ) {
-    var name by remember { mutableStateOf(initialSource?.name ?: "My NAS") }
+    var name by remember { mutableStateOf(initialSource?.name ?: "我的 NAS") }
     var url by remember { mutableStateOf(initialSource?.url ?: "http://192.168.2.10:5244/dav") }
     var path by remember { mutableStateOf(initialSource?.path ?: "") }
     var user by remember { mutableStateOf(initialSource?.username ?: "") }
@@ -264,13 +290,13 @@ fun AddWebDavDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initialSource == null) "Add WebDAV Source" else "Edit Source") },
+        title = { Text(if (initialSource == null) "添加 WebDAV 网盘源" else "编辑源") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = name, 
                     onValueChange = { name = it }, 
-                    label = { Text("Source Name") },
+                    label = { Text("名称") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
@@ -278,7 +304,7 @@ fun AddWebDavDialog(
                 OutlinedTextField(
                     value = url, 
                     onValueChange = { url = it }, 
-                    label = { Text("Server URL") },
+                    label = { Text("服务器地址 (URL)") },
                     placeholder = { Text("http://192.168.x.x:5244/dav") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
@@ -287,8 +313,8 @@ fun AddWebDavDialog(
                 OutlinedTextField(
                     value = path, 
                     onValueChange = { path = it }, 
-                    label = { Text("Specific Path (Optional)") },
-                    placeholder = { Text("e.g. /Music/Pop") },
+                    label = { Text("子路径 (可选)") },
+                    placeholder = { Text("例如 /Music/Pop") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
@@ -296,7 +322,7 @@ fun AddWebDavDialog(
                 OutlinedTextField(
                     value = user, 
                     onValueChange = { user = it }, 
-                    label = { Text("Username") },
+                    label = { Text("用户名") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
@@ -304,7 +330,7 @@ fun AddWebDavDialog(
                 OutlinedTextField(
                     value = pass, 
                     onValueChange = { pass = it }, 
-                    label = { Text("Password") },
+                    label = { Text("密码") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     visualTransformation = if (passVisible) VisualTransformation.None else PasswordVisualTransformation(),
@@ -322,11 +348,11 @@ fun AddWebDavDialog(
         },
         confirmButton = {
             Button(onClick = { onConfirm(name, url, path.ifBlank { null }, user, pass) }) {
-                Text(if (initialSource == null) "Add" else "Save")
+                Text(if (initialSource == null) "添加" else "保存")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text("取消") }
         }
     )
 }
@@ -347,39 +373,42 @@ fun SourceList(
             var showMenu by remember { mutableStateOf(false) }
             
             Box {
+                val isCustomSource = !source.id.startsWith("builtin_")
                 ListItem(
                     headlineContent = { Text(source.name) },
                     supportingContent = { Text(source.url) },
                     leadingContent = { Icon(if (source.type == SourceType.LOCAL) Icons.Default.Folder else Icons.Default.Cloud, contentDescription = null) },
                     modifier = Modifier.combinedClickable(
                         onClick = { onSourceClick(source) },
-                        onLongClick = { if (source.type == SourceType.WEBDAV) showMenu = true }
+                        onLongClick = { if (isCustomSource) showMenu = true }
                     )
                 )
                 
                 DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                    if (source.type == SourceType.WEBDAV) {
+                        DropdownMenuItem(
+                            text = { Text("编辑") }, 
+                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                            onClick = { onEditSource(source); showMenu = false }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("复制") }, 
+                            leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                            onClick = { onDuplicateSource(source); showMenu = false }
+                        )
+                    }
                     DropdownMenuItem(
-                        text = { Text("Edit") }, 
-                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                        onClick = { onEditSource(source); showMenu = false }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Duplicate") }, 
-                        leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
-                        onClick = { onDuplicateSource(source); showMenu = false }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Move Up") }, 
+                        text = { Text("上移") }, 
                         leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null) },
                         onClick = { onMoveUp(source); showMenu = false }
                     )
                     DropdownMenuItem(
-                        text = { Text("Move Down") }, 
+                        text = { Text("下移") }, 
                         leadingIcon = { Icon(Icons.Default.ArrowDownward, contentDescription = null) },
                         onClick = { onMoveDown(source); showMenu = false }
                     )
                     DropdownMenuItem(
-                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, 
+                        text = { Text("删除", color = MaterialTheme.colorScheme.error) }, 
                         leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                         onClick = { onDeleteSource(source); showMenu = false }
                     )
@@ -525,6 +554,43 @@ fun PlaylistSelectBottomSheet(
                     )
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FolderActionBottomSheet(
+    folderName: String,
+    onPinToSources: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 32.dp)
+        ) {
+            Text(
+                folderName,
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(16.dp)
+            )
+            ListItem(
+                headlineContent = { Text("添加到文件夹页 (Music Sources)") },
+                supportingContent = { Text("固定到源列表，方便下次直接选择打开") },
+                leadingContent = { Icon(Icons.Default.CreateNewFolder, contentDescription = null) },
+                modifier = Modifier.clickable { onPinToSources() }
+            )
+            ListItem(
+                headlineContent = { Text("添加到播放列表 (Add to Playlist)") },
+                supportingContent = { Text("将该文件夹内的音频加入播放列表") },
+                leadingContent = { Icon(Icons.Default.PlaylistAdd, contentDescription = null) },
+                modifier = Modifier.clickable { onAddToPlaylist() }
+            )
         }
     }
 }

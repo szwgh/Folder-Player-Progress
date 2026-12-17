@@ -229,21 +229,23 @@ private fun PortraitPlayerLayout(
                         border = if (animatedBorderAlpha > 0.01f) androidx.compose.foundation.BorderStroke(2.dp, Color.White.copy(alpha = animatedBorderAlpha)) else null
                     ) {
                         if (uiState.coverUri != null) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(uiState.coverUri)
-                                    .apply {
-                                        val auth = com.wing.folderplayer.data.source.WebDavAuthManager.authHeader
-                                        if (auth != null && uiState.coverUri.toString().startsWith("http")) {
-                                            addHeader("Authorization", auth)
+                            key(uiState.currentMediaId, uiState.coverUri) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(uiState.coverUri)
+                                        .apply {
+                                            val auth = com.wing.folderplayer.data.source.WebDavAuthManager.authHeader
+                                            if (auth != null && uiState.coverUri.toString().startsWith("http")) {
+                                                addHeader("Authorization", auth)
+                                            }
                                         }
-                                    }
-                                    .crossfade(true)
-                                    .build(),
-                                contentDescription = "Album Cover",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
+                                        .crossfade(true)
+                                        .build(),
+                                    contentDescription = "Album Cover",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
                         } else {
                             Box(
                                 modifier = Modifier
@@ -698,7 +700,7 @@ private fun PortraitPlayerLayout(
                                 if (uiState.allPlaylists.size < 11) {
                                     Divider(color = Color.White.copy(alpha = 0.1f))
                                     DropdownMenuItem(
-                                        text = { Text("+ NEW LIST", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) },
+                                        text = { Text("+ 新建列表", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) },
                                         onClick = {
                                             showCreateDialog = true
                                             expanded = false
@@ -712,12 +714,12 @@ private fun PortraitPlayerLayout(
                         if (showCreateDialog) {
                             AlertDialog(
                                 onDismissRequest = { showCreateDialog = false },
-                                title = { Text("Create Playlist") },
+                                title = { Text("新建播放列表") },
                                 text = {
                                     OutlinedTextField(
                                         value = createName,
                                         onValueChange = { createName = it },
-                                        label = { Text("Name") },
+                                        label = { Text("名称") },
                                         singleLine = true
                                     )
                                 },
@@ -728,21 +730,21 @@ private fun PortraitPlayerLayout(
                                             createName = ""
                                             showCreateDialog = false
                                         }
-                                    }) { Text("Create") }
+                                    }) { Text("创建") }
                                 },
-                                dismissButton = { TextButton(onClick = { showCreateDialog = false }) { Text("Cancel") } }
+                                dismissButton = { TextButton(onClick = { showCreateDialog = false }) { Text("取消") } }
                             )
                         }
 
                         if (playlistToRename != null) {
                             AlertDialog(
                                 onDismissRequest = { playlistToRename = null },
-                                title = { Text("Rename Playlist") },
+                                title = { Text("重命名播放列表") },
                                 text = {
                                     OutlinedTextField(
                                         value = renameName,
                                         onValueChange = { renameName = it },
-                                        label = { Text("New Name") },
+                                        label = { Text("新名称") },
                                         singleLine = true
                                     )
                                 },
@@ -752,9 +754,9 @@ private fun PortraitPlayerLayout(
                                             viewModel.renamePlaylist(playlistToRename!!, renameName)
                                             playlistToRename = null
                                         }
-                                    }) { Text("Rename") }
+                                    }) { Text("确定") }
                                 },
-                                dismissButton = { TextButton(onClick = { playlistToRename = null }) { Text("Cancel") } }
+                                dismissButton = { TextButton(onClick = { playlistToRename = null }) { Text("取消") } }
                             )
                         }
                         

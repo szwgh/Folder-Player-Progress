@@ -121,6 +121,10 @@ class PlayerViewModel : ViewModel() {
     private var sleepTimerDeadlineMs: Long = 0L
     private var remainingSongsCount: Int = 0
 
+    // Per-file progress persistence internals
+    private var lastFileProgressSaveTimeMs: Long = 0L
+    private var lastTrackedMediaId: String? = null
+
     fun initializeController(context: Context) {
         if (playbackPreferences == null) {
             playbackPreferences = PlaybackPreferences(context)
@@ -280,10 +284,18 @@ class PlayerViewModel : ViewModel() {
     private fun setupPlayerListener() {
         player?.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // If previous track finished playing automatically, clear its saved progress so next play starts from 0:00
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && lastTrackedMediaId != null) {
+                    playbackPreferences?.clearFilePosition(lastTrackedMediaId)
+                }
+                lastTrackedMediaId = mediaItem?.mediaId
+                lastFileProgressSaveTimeMs = 0L
+
                 // When we transition to a new item, cancel any existing metadata work
                 // to prevent older song data from 'flickering' in
                 _uiState.value = _uiState.value.copy(
                     currentTitle = "Switching Track..",
+                    coverUri = null,
                     lyrics = emptyList(), 
                     currentLyricIndex = -1
                 )
@@ -311,6 +323,7 @@ class PlayerViewModel : ViewModel() {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
+                    lastTrackedMediaId?.let { playbackPreferences?.clearFilePosition(it) }
                     checkAndPlayNextFolder()
                     resetSleepTimer()
                 }
@@ -329,6 +342,8 @@ class PlayerViewModel : ViewModel() {
                         kotlinx.coroutines.delay(1500)
                         updateMetadata()
                     }
+                } else {
+                    saveCurrentFileProgress(force = true)
                 }
             }
             
@@ -417,7 +432,9 @@ class PlayerViewModel : ViewModel() {
             val isChangeDetected = if (pending == "ANY_NEW") {
                 mediaId != lastMediaIdBeforeIntent
             } else {
-                mediaId == pending
+                val normMediaId = if (mediaId.startsWith("file://")) android.net.Uri.decode(mediaId.removePrefix("file://")) else mediaId
+                val normPending = if (pending.startsWith("file://")) android.net.Uri.decode(pending.removePrefix("file://")) else pending
+                mediaId == pending || normMediaId == normPending
             }
             
             if (!isChangeDetected) {
@@ -946,6 +963,29 @@ class PlayerViewModel : ViewModel() {
         }
     }
 
+    private fun getSavedFilePosition(mediaKey: String?): Long {
+        return playbackPreferences?.getFilePosition(mediaKey) ?: 0L
+    }
+
+    private fun saveCurrentFileProgress(force: Boolean = false) {
+        if (isRestoring) return
+        val p = player ?: return
+        val mediaId = p.currentMediaItem?.mediaId ?: return
+        val position = p.currentPosition
+        val duration = p.duration
+        val now = System.currentTimeMillis()
+        if (force || (now - lastFileProgressSaveTimeMs >= 5000L && position > 0L)) {
+            if (duration > 10_000L && position >= duration - 2_000L) {
+                playbackPreferences?.clearFilePosition(mediaId)
+            } else if (position > 0L) {
+                playbackPreferences?.saveFilePosition(mediaId, position)
+            } else if (force && position == 0L) {
+                playbackPreferences?.clearFilePosition(mediaId)
+            }
+            lastFileProgressSaveTimeMs = now
+        }
+    }
+
     fun updatePlaybackState() {
         player?.let { p ->
             val position = p.currentPosition
@@ -953,6 +993,10 @@ class PlayerViewModel : ViewModel() {
             val lyrics = _uiState.value.lyrics
             // Find current lyric index
             val index = lyrics.indexOfLast { it.timeMs <= position }
+            val currentMediaId = p.currentMediaItem?.mediaId
+            if (currentMediaId != null) {
+                lastTrackedMediaId = currentMediaId
+            }
 
             _uiState.value = _uiState.value.copy(
                 currentPosition = position,
@@ -967,6 +1011,9 @@ class PlayerViewModel : ViewModel() {
             if (!isRestoring && Math.abs(position - (playbackPreferences?.getLastPosition() ?: 0L)) > 5000) {
                 playbackPreferences?.savePosition(position)
             }
+            if (p.isPlaying) {
+                saveCurrentFileProgress(force = false)
+            }
         }
     }
 
@@ -978,30 +1025,49 @@ class PlayerViewModel : ViewModel() {
     }
 
     fun previous() {
+        saveCurrentFileProgress(force = true)
         _uiState.value = _uiState.value.copy(
             currentTitle = "Loading..",
+            coverUri = null,
             lyrics = emptyList(), 
             currentLyricIndex = -1
         )
         lastMediaIdBeforeIntent = player?.currentMediaItem?.mediaId
         pendingPlayIntent = "ANY_NEW"
-        player?.seekToPreviousMediaItem()
+        val p = player ?: return
+        if (p.hasPreviousMediaItem()) {
+            val prevIndex = p.previousMediaItemIndex
+            val prevMediaId = if (prevIndex in 0 until p.mediaItemCount) p.getMediaItemAt(prevIndex).mediaId else null
+            p.seekTo(prevIndex, getSavedFilePosition(prevMediaId))
+        } else {
+            p.seekToPreviousMediaItem()
+        }
     }
 
     fun next() {
+        saveCurrentFileProgress(force = true)
         _uiState.value = _uiState.value.copy(
             currentTitle = "Loading..",
+            coverUri = null,
             lyrics = emptyList(), 
             currentLyricIndex = -1
         )
         lastMediaIdBeforeIntent = player?.currentMediaItem?.mediaId
         pendingPlayIntent = "ANY_NEW"
-        player?.seekToNextMediaItem()
+        val p = player ?: return
+        if (p.hasNextMediaItem()) {
+            val nextIndex = p.nextMediaItemIndex
+            val nextMediaId = if (nextIndex in 0 until p.mediaItemCount) p.getMediaItemAt(nextIndex).mediaId else null
+            p.seekTo(nextIndex, getSavedFilePosition(nextMediaId))
+        } else {
+            p.seekToNextMediaItem()
+        }
     }
     
     fun seekTo(positionMs: Long) {
         player?.seekTo(positionMs)
         updatePlaybackState()
+        saveCurrentFileProgress(force = true)
     }
 
     fun seekTo(position: Float) {
@@ -1010,26 +1076,33 @@ class PlayerViewModel : ViewModel() {
             if (duration > 0) {
                 p.seekTo((position * duration).toLong())
                 updatePlaybackState()
+                saveCurrentFileProgress(force = true)
             }
         }
     }
 
     fun playAt(index: Int) {
+        saveCurrentFileProgress(force = true)
         isRestoring = false
         _uiState.value = _uiState.value.copy(
             currentTitle = "Loading..",
+            coverUri = null,
             lyrics = emptyList(), 
             currentLyricIndex = -1
         )
         lastMediaIdBeforeIntent = player?.currentMediaItem?.mediaId
         pendingPlayIntent = "ANY_NEW"
-        player?.seekTo(index, 0L)
+        val targetMediaId = player?.let { p ->
+            if (index in 0 until p.mediaItemCount) p.getMediaItemAt(index).mediaId else null
+        }
+        player?.seekTo(index, getSavedFilePosition(targetMediaId))
         player?.play()
     }
 
     // Demo function to simulate playing a folder
     // Updated to support SourceConfig
     fun playFolder(sourceConfig: com.wing.folderplayer.ui.browser.SourceConfig, path: String, startingFileUri: String? = null) {
+        saveCurrentFileProgress(force = true)
         isRestoring = false
         // Immediately set pending state for visual feedback
         val pendingTitle = startingFileUri?.substringAfterLast('/')?.substringBeforeLast('.') ?: "Loading..."
@@ -1055,6 +1128,7 @@ class PlayerViewModel : ViewModel() {
     }
 
     fun playCustomList(sourceConfig: SourceConfig, files: List<com.wing.folderplayer.data.source.MusicFile>, startIndex: Int) {
+        saveCurrentFileProgress(force = true)
         isRestoring = false
         viewModelScope.launch(exceptionHandler) {
             val source = when (sourceConfig.type) {
@@ -1094,15 +1168,17 @@ class PlayerViewModel : ViewModel() {
             val mediaItems = files.map { file ->
                 repository.createMediaItem(file.name, source.getUri(file.path), coverUri, null, file.size)
             }
+            val targetMediaId = mediaItems.getOrNull(startIndex)?.mediaId ?: firstFile?.path
+            val savedPositionMs = getSavedFilePosition(targetMediaId)
             player?.setMediaItems(mediaItems)
             if (startIndex in mediaItems.indices) {
-                player?.seekTo(startIndex, 0L)
+                player?.seekTo(startIndex, savedPositionMs)
             }
             player?.prepare()
             player?.play()
             
             // Save state
-            playbackPreferences?.savePlaybackState(sourceConfig, currentFolderPath, files.getOrNull(startIndex)?.path, 0L)
+            playbackPreferences?.savePlaybackState(sourceConfig, currentFolderPath, targetMediaId, savedPositionMs)
 
             // Sync to "Default" playlist
             val playlistItems = files.map { file ->
@@ -1131,6 +1207,7 @@ class PlayerViewModel : ViewModel() {
     }
 
     fun playCueSheet(sourceConfig: SourceConfig, cuePath: String) {
+        saveCurrentFileProgress(force = true)
         isRestoring = false
         // Immediately set pending state for visual feedback
         val pendingTitle = cuePath.substringAfterLast('/').substringBeforeLast('.')
@@ -1157,6 +1234,8 @@ class PlayerViewModel : ViewModel() {
     }
 
     fun playPlaylistSong(playlistId: String, startIndex: Int) {
+        saveCurrentFileProgress(force = true)
+        _uiState.value = _uiState.value.copy(coverUri = null)
         val manager = playlistManager ?: return
         val playlist = manager.getPlaylist(playlistId) ?: return
         val items = playlist.items
@@ -1198,9 +1277,10 @@ class PlayerViewModel : ViewModel() {
                 .build()
         }
             
+            val savedPositionMs = getSavedFilePosition(clickedItem.path)
             player?.setMediaItems(mediaItems)
             if (startIndex in mediaItems.indices) {
-                player?.seekTo(startIndex, 0L)
+                player?.seekTo(startIndex, savedPositionMs)
             }
             player?.prepare()
             player?.play()
@@ -1312,13 +1392,13 @@ class PlayerViewModel : ViewModel() {
             refreshPlaylists()
         }
         // Find correct index to restore
-        if (startingMediaId != null) {
-            val index = mediaItems.indexOfFirst { it.mediaId == startingMediaId }
-            if (index != -1) {
-                player?.seekTo(index, positionMs)
-            }
-        } else {
-            player?.seekTo(0, positionMs)
+        val cueTargetIndex = if (startingMediaId != null) {
+            mediaItems.indexOfFirst { it.mediaId == startingMediaId }.takeIf { it != -1 } ?: 0
+        } else 0
+        val cueTargetMediaId = mediaItems.getOrNull(cueTargetIndex)?.mediaId ?: startingMediaId ?: cuePath
+        val effectiveCuePos = if (positionMs > 0L) positionMs else getSavedFilePosition(cueTargetMediaId)
+        if (cueTargetIndex in mediaItems.indices) {
+            player?.seekTo(cueTargetIndex, effectiveCuePos)
         }
 
         player?.prepare()
@@ -1327,7 +1407,7 @@ class PlayerViewModel : ViewModel() {
         }
 
         // Save state immediately
-        playbackPreferences?.savePlaybackState(sourceConfig, currentFolderPath!!, startingMediaId ?: cuePath, positionMs)
+        playbackPreferences?.savePlaybackState(sourceConfig, currentFolderPath!!, cueTargetMediaId, effectiveCuePos)
 
         kotlinx.coroutines.delay(1000)
         updateMetadata()
@@ -1391,14 +1471,19 @@ class PlayerViewModel : ViewModel() {
         }
         
         // Find the index of the starting file if provided
-        if (startingFileUri != null) {
+        val targetIndex = if (startingFileUri != null) {
             val targetUri = source.getUri(startingFileUri).toString()
-            val index = items.indexOfFirst { it.localConfiguration?.uri.toString() == targetUri || it.mediaId == startingFileUri }
-            if (index != -1) {
-                player?.seekTo(index, positionMs)
-            }
-        } else if (positionMs > 0) {
-            player?.seekTo(0, positionMs)
+            items.indexOfFirst { it.localConfiguration?.uri.toString() == targetUri || it.mediaId == startingFileUri }
+        } else {
+            if (items.isNotEmpty()) 0 else -1
+        }
+        val targetMediaId = if (targetIndex in items.indices) items[targetIndex].mediaId else startingFileUri
+        val effectivePositionMs = if (positionMs > 0L) positionMs else getSavedFilePosition(targetMediaId)
+
+        if (targetIndex != -1) {
+            player?.seekTo(targetIndex, effectivePositionMs)
+        } else if (effectivePositionMs > 0L) {
+            player?.seekTo(0, effectivePositionMs)
         }
         
         player?.prepare()
@@ -1407,7 +1492,7 @@ class PlayerViewModel : ViewModel() {
         }
         
         // High reliability seek for restoration: 
-        if (positionMs > 0) {
+        if (effectivePositionMs > 0L) {
             viewModelScope.launch(exceptionHandler) {
                 // Wait for the player to transition from IDLE and start buffering/ready
                 var attempts = 0
@@ -1418,14 +1503,10 @@ class PlayerViewModel : ViewModel() {
                 
                 // Extra delay to ensure internal state is settled
                 kotlinx.coroutines.delay(200)
-                
-                val index = if (startingFileUri != null) {
-                    val targetUri = source.getUri(startingFileUri).toString()
-                    items.indexOfFirst { it.localConfiguration?.uri.toString() == targetUri || it.mediaId == startingFileUri }
-                } else 0
-                
-                if (index != -1) {
-                    player?.seekTo(index, positionMs)
+
+                val currentPos = player?.currentPosition ?: 0L
+                if (targetIndex != -1 && (!playWhenReady || Math.abs(currentPos - effectivePositionMs) > 2000L)) {
+                    player?.seekTo(targetIndex, effectivePositionMs)
                 }
             }
         }
@@ -1437,7 +1518,7 @@ class PlayerViewModel : ViewModel() {
         }
         
         // Save state immediately
-        playbackPreferences?.savePlaybackState(sourceConfig, path, startingFileUri, positionMs)
+        playbackPreferences?.savePlaybackState(sourceConfig, path, targetMediaId ?: startingFileUri, effectivePositionMs)
     }
 
     fun setCoverDisplaySize(size: String) {
@@ -1568,6 +1649,7 @@ class PlayerViewModel : ViewModel() {
     }
 
     override fun onCleared() {
+        saveCurrentFileProgress(force = true)
         mediaControllerFuture?.let { MediaController.releaseFuture(it) }
         super.onCleared()
     }

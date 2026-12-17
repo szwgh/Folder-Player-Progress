@@ -55,10 +55,10 @@ fun SettingsScreen(
             Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Settings") },
+                title = { Text("设置") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.Default.ArrowBack, contentDescription = "返回")
                     }
                 }
             )
@@ -74,7 +74,7 @@ fun SettingsScreen(
         ) {
             // 1. Cover Display Size
             Text(
-                text = "Cover Display Size",
+                text = "封面显示大小",
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(bottom = 8.dp)
             )
@@ -83,12 +83,12 @@ fun SettingsScreen(
                 FilterChip(
                     selected = currentCoverSize == "STANDARD",
                     onClick = { onCoverSizeChange("STANDARD") },
-                    label = { Text("Standard") }
+                    label = { Text("标准") }
                 )
                 FilterChip(
                     selected = currentCoverSize == "LARGE",
                     onClick = { onCoverSizeChange("LARGE") },
-                    label = { Text("Large") }
+                    label = { Text("大图") }
                 )
             }
             
@@ -96,7 +96,7 @@ fun SettingsScreen(
 
             // Screen Orientation
             Text(
-                text = "Screen Orientation",
+                text = "屏幕方向",
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(bottom = 8.dp)
             )
@@ -112,7 +112,7 @@ fun SettingsScreen(
                         orientationPrefs.setOrientation(currentOrientation)
                         onOrientationChange(currentOrientation)
                     },
-                    label = { Text("System") }
+                    label = { Text("跟随系统") }
                 )
                 FilterChip(
                     selected = currentOrientation == OrientationPreferences.ORIENTATION_PORTRAIT,
@@ -121,7 +121,7 @@ fun SettingsScreen(
                         orientationPrefs.setOrientation(currentOrientation)
                         onOrientationChange(currentOrientation)
                     },
-                    label = { Text("Portrait") }
+                    label = { Text("竖屏") }
                 )
                 FilterChip(
                     selected = currentOrientation == OrientationPreferences.ORIENTATION_LANDSCAPE,
@@ -130,7 +130,7 @@ fun SettingsScreen(
                         orientationPrefs.setOrientation(currentOrientation)
                         onOrientationChange(currentOrientation)
                     },
-                    label = { Text("Landscape") }
+                    label = { Text("横屏") }
                 )
             }
             
@@ -138,7 +138,7 @@ fun SettingsScreen(
 
             // Notch Display Mode
             Text(
-                text = "Notch Display",
+                text = "刘海屏/挖孔屏适配",
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(bottom = 8.dp)
             )
@@ -154,7 +154,7 @@ fun SettingsScreen(
                         notchPrefs.setNotchMode(currentNotchMode)
                         onNotchModeChange(currentNotchMode)
                     },
-                    label = { Text("Fullscreen") }
+                    label = { Text("全屏延伸") }
                 )
                 FilterChip(
                     selected = currentNotchMode == NotchPreferences.NOTCH_BLACK_BAR,
@@ -163,7 +163,7 @@ fun SettingsScreen(
                         notchPrefs.setNotchMode(currentNotchMode)
                         onNotchModeChange(currentNotchMode)
                     },
-                    label = { Text("Black Bar") }
+                    label = { Text("隐藏黑边") }
                 )
             }
             
@@ -171,7 +171,7 @@ fun SettingsScreen(
 
             // 2. Default File Sorting
             Text(
-                text = "Default File Sorting",
+                text = "默认文件排序",
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(bottom = 8.dp)
             )
@@ -180,9 +180,9 @@ fun SettingsScreen(
             var defaultSort by remember { mutableStateOf(sourcePrefs.getDefaultSort()) }
             
             Column(modifier = Modifier.fillMaxWidth()) {
-                Text("Sort By:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text("排序方式:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("NAME", "DATE", "SIZE").forEach { field ->
+                    listOf("NAME" to "名称", "DATE" to "日期", "SIZE" to "大小").forEach { (field, label) ->
                         FilterChip(
                             selected = defaultSort.field == field,
                             onClick = { 
@@ -190,14 +190,14 @@ fun SettingsScreen(
                                 defaultSort = newSort
                                 sourcePrefs.saveDefaultSort(newSort.field, newSort.ascending)
                             },
-                            label = { Text(field) }
+                            label = { Text(label) }
                         )
                     }
                 }
                 
                 Spacer(modifier = Modifier.height(8.dp))
                 
-                Text("Direction:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text("排序方向:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = defaultSort.ascending,
@@ -206,7 +206,7 @@ fun SettingsScreen(
                             defaultSort = newSort
                             sourcePrefs.saveDefaultSort(newSort.field, newSort.ascending)
                         },
-                        label = { Text("Ascending") }
+                        label = { Text("升序") }
                     )
                     FilterChip(
                         selected = !defaultSort.ascending,
@@ -215,7 +215,7 @@ fun SettingsScreen(
                             defaultSort = newSort
                             sourcePrefs.saveDefaultSort(newSort.field, newSort.ascending)
                         },
-                        label = { Text("Descending") }
+                        label = { Text("降序") }
                     )
                 }
             }
@@ -224,7 +224,7 @@ fun SettingsScreen(
 
             // 3. Lyrics Configuration
             Text(
-                text = "Lyrics Configuration",
+                text = "歌词设置",
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(bottom = 8.dp)
             )
@@ -235,13 +235,13 @@ fun SettingsScreen(
                     lyricApiUrl = it
                     lyricPrefs.setLyricApiUrl(it)
                 },
-                label = { Text("Lyric API URL") },
+                label = { Text("歌词 API 地址") },
                 modifier = Modifier.fillMaxWidth()
             )
 
             Spacer(modifier = Modifier.height(24.dp))
             
-            Text("AI Assistant (OpenAI Compatible)", style = MaterialTheme.typography.titleMedium)
+            Text("AI 助手 (兼容 OpenAI 接口)", style = MaterialTheme.typography.titleMedium)
             Spacer(modifier = Modifier.height(12.dp))
             
             var aiBaseUrl by remember { mutableStateOf(lyricPrefs.getAiBaseUrl()) }
@@ -278,7 +278,7 @@ fun SettingsScreen(
                     aiModel = it
                     lyricPrefs.setAiModel(it)
                 },
-                label = { Text("Model Name") },
+                label = { Text("模型名称") },
                 placeholder = { Text("gpt-3.5-turbo") },
                 modifier = Modifier.fillMaxWidth()
             )
@@ -293,7 +293,7 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "Folder Player V0.5",
+                        text = "Folder Player V1.0.5",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )

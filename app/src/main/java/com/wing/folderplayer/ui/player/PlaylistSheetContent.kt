@@ -168,12 +168,12 @@ fun PlaylistSheetContent(
             if (showCreateDialog) {
                 AlertDialog(
                     onDismissRequest = { showCreateDialog = false },
-                    title = { Text("Create Playlist") },
+                    title = { Text("新建播放列表") },
                     text = {
                         OutlinedTextField(
                             value = createName,
                             onValueChange = { createName = it },
-                            label = { Text("Name") },
+                            label = { Text("名称") },
                             singleLine = true
                         )
                     },
@@ -184,10 +184,10 @@ fun PlaylistSheetContent(
                                 createName = ""
                                 showCreateDialog = false
                             }
-                        }) { Text("Create") }
+                        }) { Text("创建") }
                     },
                     dismissButton = {
-                        TextButton(onClick = { showCreateDialog = false }) { Text("Cancel") }
+                        TextButton(onClick = { showCreateDialog = false }) { Text("取消") }
                     }
                 )
             }
@@ -195,12 +195,12 @@ fun PlaylistSheetContent(
             if (playlistToRename != null) {
                 AlertDialog(
                     onDismissRequest = { playlistToRename = null },
-                    title = { Text("Rename Playlist") },
+                    title = { Text("重命名播放列表") },
                     text = {
                         OutlinedTextField(
                             value = renameName,
                             onValueChange = { renameName = it },
-                            label = { Text("New Name") },
+                            label = { Text("新名称") },
                             singleLine = true
                         )
                     },
@@ -213,10 +213,10 @@ fun PlaylistSheetContent(
                                 )
                                 playlistToRename = null
                             }
-                        }) { Text("Rename") }
+                        }) { Text("确定") }
                     },
                     dismissButton = {
-                        TextButton(onClick = { playlistToRename = null }) { Text("Cancel") }
+                        TextButton(onClick = { playlistToRename = null }) { Text("取消") }
                     }
                 )
             }
@@ -424,7 +424,7 @@ fun TimerDialog(
                         valueRange = 0f..99f,
                         modifier = Modifier.weight(1f)
                     )
-                    Text("mins", modifier = Modifier.width(44.dp).padding(start = 8.dp), style = MaterialTheme.typography.bodySmall)
+                    Text("分钟", modifier = Modifier.width(44.dp).padding(start = 8.dp), style = MaterialTheme.typography.bodySmall)
                 }
                 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -443,7 +443,7 @@ fun TimerDialog(
                         valueRange = 0f..50f,
                         modifier = Modifier.weight(1f)
                     )
-                    Text("songs", modifier = Modifier.width(44.dp).padding(start = 8.dp), style = MaterialTheme.typography.bodySmall)
+                    Text("首", modifier = Modifier.width(44.dp).padding(start = 8.dp), style = MaterialTheme.typography.bodySmall)
                 }
             }
         },
@@ -456,7 +456,7 @@ fun TimerDialog(
                     onStart(lastInteractedType, value)
                     onDismiss()
                 }
-            }) { Text("OK") }
+            }) { Text("确定") }
         },
         dismissButton = {
             TextButton(onClick = { 
@@ -464,7 +464,7 @@ fun TimerDialog(
                 selectedMins = 0f
                 selectedSongs = 0f
                 onDismiss()
-            }) { Text("RESET") }
+            }) { Text("重置") }
         },
         containerColor = Color(0xFF1E1E1E),
         textContentColor = Color.White

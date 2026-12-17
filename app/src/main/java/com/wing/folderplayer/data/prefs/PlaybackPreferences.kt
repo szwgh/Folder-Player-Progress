@@ -31,7 +31,36 @@ data class CachedMetadata(
 
 class PlaybackPreferences(context: Context) {
     private val prefs = context.getSharedPreferences("playback_prefs", Context.MODE_PRIVATE)
+    private val fileProgressPrefs = context.getSharedPreferences("file_progress_prefs", Context.MODE_PRIVATE)
     private val gson = Gson()
+
+    private fun normalizeMediaKey(mediaKey: String): String {
+        return if (mediaKey.startsWith("file://")) {
+            android.net.Uri.decode(mediaKey.removePrefix("file://"))
+        } else {
+            mediaKey
+        }
+    }
+
+    fun saveFilePosition(mediaKey: String?, position: Long) {
+        if (mediaKey.isNullOrBlank()) return
+        val key = normalizeMediaKey(mediaKey)
+        if (position <= 0L) {
+            fileProgressPrefs.edit().remove(key).apply()
+        } else {
+            fileProgressPrefs.edit().putLong(key, position).apply()
+        }
+    }
+
+    fun getFilePosition(mediaKey: String?): Long {
+        if (mediaKey.isNullOrBlank()) return 0L
+        return fileProgressPrefs.getLong(normalizeMediaKey(mediaKey), 0L)
+    }
+
+    fun clearFilePosition(mediaKey: String?) {
+        if (mediaKey.isNullOrBlank()) return
+        fileProgressPrefs.edit().remove(normalizeMediaKey(mediaKey)).apply()
+    }
 
     fun savePlaybackState(source: SourceConfig?, folderPath: String?, mediaId: String?, position: Long) {
         prefs.edit().apply {
@@ -82,5 +111,6 @@ class PlaybackPreferences(context: Context) {
 
     fun clearAll() {
         prefs.edit().clear().apply()
+        fileProgressPrefs.edit().clear().apply()
     }
 }

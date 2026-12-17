@@ -119,7 +119,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val savedSources = sourcePreferences.getSavedSources()
         
         val localSources = mutableListOf<SourceConfig>()
-        localSources.add(SourceConfig(name = "Internal Storage", type = SourceType.LOCAL, url = Environment.getExternalStorageDirectory().absolutePath))
+        localSources.add(SourceConfig(id = "builtin_internal", name = "内部存储", type = SourceType.LOCAL, url = Environment.getExternalStorageDirectory().absolutePath))
         
         // Discover SD Card
         val externalFilesDirs = context.getExternalFilesDirs(null)
@@ -128,13 +128,40 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 val file = externalFilesDirs[i]
                 if (file != null) {
                     val path = file.absolutePath.substringBefore("/Android")
-                    localSources.add(SourceConfig(name = "SD Card ${if (i > 1) i else ""}", type = SourceType.LOCAL, url = path))
+                    localSources.add(SourceConfig(id = "builtin_sdcard_$i", name = "SD 卡 ${if (i > 1) i else ""}", type = SourceType.LOCAL, url = path))
                 }
             }
         }
 
         val allSources = localSources + savedSources
         _uiState.value = _uiState.value.copy(availableSources = allSources)
+    }
+
+    fun pinFolderToSources(folder: MusicFile): Boolean {
+        if (!folder.isDirectory) return false
+        val currentSource = _uiState.value.currentSource ?: return false
+        val newSource = when (currentSource.type) {
+            SourceType.LOCAL -> SourceConfig(
+                name = folder.name,
+                type = SourceType.LOCAL,
+                url = folder.path
+            )
+            SourceType.WEBDAV -> SourceConfig(
+                name = folder.name,
+                type = SourceType.WEBDAV,
+                url = folder.path,
+                path = null,
+                username = currentSource.username,
+                password = currentSource.password
+            )
+        }
+        val currentSources = sourcePreferences.getSavedSources()
+        if (currentSources.any { it.type == newSource.type && it.url == newSource.url && it.path == newSource.path }) {
+            return false
+        }
+        sourcePreferences.saveSources(currentSources + newSource)
+        loadSources()
+        return true
     }
 
     fun addWebDavSource(name: String, url: String, path: String?, user: String, pass: String) {
