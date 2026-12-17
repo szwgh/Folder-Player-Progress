@@ -43,9 +43,37 @@ fun BrowserScreen(
     val scrollTrigger by remember { derivedStateOf { uiState.scrollTrigger } }
     
     var showAddDialog by remember { mutableStateOf(false) }
+    var showAddSourceMenu by remember { mutableStateOf(false) }
     var sourceToEdit by remember { mutableStateOf<SourceConfig?>(null) }
     var folderActionTarget by remember { mutableStateOf<MusicFile?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
+
+    val localFolderPickerLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            val docId = android.provider.DocumentsContract.getTreeDocumentId(uri)
+            val parts = docId.split(":", limit = 2)
+            val volume = parts.getOrElse(0) { "" }
+            val relPath = parts.getOrElse(1) { "" }.trimStart('/')
+            val resolvedPath = if (volume.equals("primary", ignoreCase = true)) {
+                val root = android.os.Environment.getExternalStorageDirectory().absolutePath
+                if (relPath.isEmpty()) root else "$root/$relPath"
+            } else if (volume.isNotEmpty()) {
+                if (relPath.isEmpty()) "/storage/$volume" else "/storage/$volume/$relPath"
+            } else {
+                ""
+            }
+            if (resolvedPath.isNotEmpty()) {
+                val folderName = java.io.File(resolvedPath).name.ifBlank { "本地文件夹" }
+                val added = viewModel.addLocalFolderSource(folderName, resolvedPath)
+                val msg = if (added) "已添加本地文件夹: $folderName" else "该文件夹已在列表中"
+                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                android.widget.Toast.makeText(context, "无法解析所选文件夹路径", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     
     // 1. Back Navigation: Folder Up instead of Minimize
     androidx.activity.compose.BackHandler(enabled = true) {
@@ -150,18 +178,49 @@ fun BrowserScreen(
                 },
                 actions = {
                     if (uiState.currentPath == "ROOT") {
-                        IconButton(onClick = { showAddDialog = true }) {
-                            Icon(Icons.Default.Add, contentDescription = "Add Source")
+                        Box {
+                            IconButton(onClick = { showAddSourceMenu = true }) {
+                                Icon(Icons.Default.Add, contentDescription = "添加源")
+                            }
+                            DropdownMenu(
+                                expanded = showAddSourceMenu,
+                                onDismissRequest = { showAddSourceMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("添加本地文件夹") },
+                                    leadingIcon = { Icon(Icons.Default.CreateNewFolder, contentDescription = null) },
+                                    onClick = {
+                                        showAddSourceMenu = false
+                                        localFolderPickerLauncher.launch(null)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("添加 WebDAV 网盘") },
+                                    leadingIcon = { Icon(Icons.Default.Cloud, contentDescription = null) },
+                                    onClick = {
+                                        showAddSourceMenu = false
+                                        showAddDialog = true
+                                    }
+                                )
+                            }
                         }
                     } else {
-                        IconButton(onClick = { viewModel.shufflePlay(onFolderPlay, onCustomPlay) }) {
-                            Icon(Icons.Default.Shuffle, contentDescription = "Shuffle Play")
+                        IconButton(onClick = {
+                            val (added, folderName) = viewModel.pinCurrentFolderToSources()
+                            val msg = when {
+                                folderName.isBlank() -> "无法添加当前目录"
+                                added -> "已添加到文件夹页: $folderName"
+                                else -> "「$folderName」已在文件夹页列表中"
+                            }
+                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                        }) {
+                            Icon(Icons.Default.CreateNewFolder, contentDescription = "添加到文件夹页")
                         }
-                        IconButton(onClick = { viewModel.navigateUp() }) {
-                            Icon(Icons.Default.ArrowUpward, contentDescription = "Up one level")
+                        IconButton(onClick = { viewModel.shufflePlay(onFolderPlay, onCustomPlay) }) {
+                            Icon(Icons.Default.Shuffle, contentDescription = "随机播放")
                         }
                         IconButton(onClick = { viewModel.refresh() }) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                            Icon(Icons.Default.Refresh, contentDescription = "刷新")
                         }
                     }
                 }

@@ -137,6 +137,28 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _uiState.value = _uiState.value.copy(availableSources = allSources)
     }
 
+    private fun addSourceIfAbsent(newSource: SourceConfig): Boolean {
+        val currentSources = sourcePreferences.getSavedSources()
+        if (currentSources.any { it.type == newSource.type && it.url == newSource.url && it.path == newSource.path }) {
+            return false
+        }
+        sourcePreferences.saveSources(currentSources + newSource)
+        loadSources()
+        return true
+    }
+
+    fun addLocalFolderSource(name: String, folderPath: String): Boolean {
+        val cleanPath = folderPath.trimEnd('/').ifBlank { "/" }
+        val displayName = name.ifBlank { cleanPath.substringAfterLast('/').ifBlank { "本地文件夹" } }
+        return addSourceIfAbsent(
+            SourceConfig(
+                name = displayName,
+                type = SourceType.LOCAL,
+                url = cleanPath
+            )
+        )
+    }
+
     fun pinFolderToSources(folder: MusicFile): Boolean {
         if (!folder.isDirectory) return false
         val currentSource = _uiState.value.currentSource ?: return false
@@ -155,13 +177,35 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 password = currentSource.password
             )
         }
-        val currentSources = sourcePreferences.getSavedSources()
-        if (currentSources.any { it.type == newSource.type && it.url == newSource.url && it.path == newSource.path }) {
-            return false
+        return addSourceIfAbsent(newSource)
+    }
+
+    fun pinCurrentFolderToSources(): Pair<Boolean, String> {
+        val currentSource = _uiState.value.currentSource ?: return false to ""
+        val currentPath = _uiState.value.currentPath
+        if (currentPath.isBlank() || currentPath == "ROOT") return false to ""
+        val rawName = currentPath.trimEnd('/').substringAfterLast('/')
+        val folderName = try {
+            java.net.URLDecoder.decode(rawName, "UTF-8")
+        } catch (e: Exception) {
+            rawName
+        }.ifBlank { currentSource.name }
+        val newSource = when (currentSource.type) {
+            SourceType.LOCAL -> SourceConfig(
+                name = folderName,
+                type = SourceType.LOCAL,
+                url = currentPath
+            )
+            SourceType.WEBDAV -> SourceConfig(
+                name = folderName,
+                type = SourceType.WEBDAV,
+                url = currentPath,
+                path = null,
+                username = currentSource.username,
+                password = currentSource.password
+            )
         }
-        sourcePreferences.saveSources(currentSources + newSource)
-        loadSources()
-        return true
+        return addSourceIfAbsent(newSource) to folderName
     }
 
     fun addWebDavSource(name: String, url: String, path: String?, user: String, pass: String) {
