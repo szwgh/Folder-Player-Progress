@@ -32,8 +32,8 @@ android {
         applicationId = "com.wing.folderplayer"
         minSdk = 26
         targetSdk = 34
-        versionCode = 9
-        versionName = "0.4"
+        versionCode = 10
+        versionName = "1.0.5-progress"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
