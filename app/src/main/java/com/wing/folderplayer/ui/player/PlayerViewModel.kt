@@ -290,6 +290,9 @@ class PlayerViewModel : ViewModel() {
                 }
                 lastTrackedMediaId = mediaItem?.mediaId
                 lastFileProgressSaveTimeMs = 0L
+                if (!isRestoring && mediaItem != null) {
+                    saveFolderProgressForMedia(mediaItem.mediaId)
+                }
 
                 // When we transition to a new item, cancel any existing metadata work
                 // to prevent older song data from 'flickering' in
@@ -963,6 +966,19 @@ class PlayerViewModel : ViewModel() {
         }
     }
 
+    private fun saveFolderProgressForMedia(mediaId: String?) {
+        if (mediaId.isNullOrBlank()) return
+        val normalized = if (mediaId.startsWith("file://")) {
+            android.net.Uri.decode(mediaId.removePrefix("file://"))
+        } else {
+            mediaId
+        }
+        val derivedFolder = normalized.substringBefore("#").substringBeforeLast('/', "")
+        if (derivedFolder.isNotBlank()) {
+            playbackPreferences?.saveFolderLastMedia(derivedFolder, mediaId)
+        }
+    }
+
     private fun getSavedFilePosition(mediaKey: String?): Long {
         return playbackPreferences?.getFilePosition(mediaKey) ?: 0L
     }
@@ -975,6 +991,7 @@ class PlayerViewModel : ViewModel() {
         val duration = p.duration
         val now = System.currentTimeMillis()
         if (force || (now - lastFileProgressSaveTimeMs >= 5000L && position > 0L)) {
+            saveFolderProgressForMedia(mediaId)
             if (duration > 10_000L && position >= duration - 2_000L) {
                 playbackPreferences?.clearFilePosition(mediaId)
             } else if (position > 0L) {
@@ -1470,15 +1487,25 @@ class PlayerViewModel : ViewModel() {
             refreshPlaylists()
         }
         
-        // Find the index of the starting file if provided
+        // Find the index of the starting file if provided, otherwise resume last played file in this folder
         val targetIndex = if (startingFileUri != null) {
             val targetUri = source.getUri(startingFileUri).toString()
             items.indexOfFirst { it.localConfiguration?.uri.toString() == targetUri || it.mediaId == startingFileUri }
         } else {
-            if (items.isNotEmpty()) 0 else -1
+            val lastFolderMedia = playbackPreferences?.getFolderLastMedia(path)
+            val savedIdx = if (lastFolderMedia != null) {
+                items.indexOfFirst { item ->
+                    val normId = if (item.mediaId.startsWith("file://")) android.net.Uri.decode(item.mediaId.removePrefix("file://")) else item.mediaId
+                    normId == lastFolderMedia || item.mediaId == lastFolderMedia
+                }
+            } else -1
+            if (savedIdx != -1) savedIdx else if (items.isNotEmpty()) 0 else -1
         }
         val targetMediaId = if (targetIndex in items.indices) items[targetIndex].mediaId else startingFileUri
         val effectivePositionMs = if (positionMs > 0L) positionMs else getSavedFilePosition(targetMediaId)
+        if (!isRestoring && targetMediaId != null) {
+            playbackPreferences?.saveFolderLastMedia(path, targetMediaId)
+        }
 
         if (targetIndex != -1) {
             player?.seekTo(targetIndex, effectivePositionMs)

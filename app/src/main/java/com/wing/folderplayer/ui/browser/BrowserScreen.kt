@@ -247,12 +247,63 @@ fun BrowserScreen(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
+            val playbackPrefs = remember { com.wing.folderplayer.data.prefs.PlaybackPreferences(context) }
+            val lastFolderMedia = remember(uiState.currentPath, uiState.files, uiState.currentlyPlayingPath) {
+                if (uiState.currentPath != "ROOT") playbackPrefs.getFolderLastMedia(uiState.currentPath) else null
+            }
+            val lastPlayedFile = remember(lastFolderMedia, uiState.files) {
+                if (lastFolderMedia != null) {
+                    uiState.files.find { file ->
+                        !file.isDirectory && (file.path == lastFolderMedia || file.path.trimEnd('/') == lastFolderMedia.trimEnd('/'))
+                    }
+                } else null
+            }
+
             if (uiState.currentPath != "ROOT") {
                 SortHeader(
                     currentField = uiState.sortField,
                     ascending = uiState.sortAscending,
                     onSortClick = { viewModel.sortFiles(it) }
                 )
+                if (lastPlayedFile != null && lastPlayedFile.path != uiState.currentlyPlayingPath) {
+                    val savedPosMs = remember(lastPlayedFile.path, uiState.currentlyPlayingPath) {
+                        playbackPrefs.getFilePosition(lastPlayedFile.path)
+                    }
+                    Surface(
+                        onClick = { viewModel.onFileClicked(lastPlayedFile, onFolderPlay, onCustomPlay, onCuePlay) },
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.PlayCircleFilled,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "续播: ${lastPlayedFile.name}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (savedPosMs > 0L) "上次听到 ${formatProgressMs(savedPosMs)} · 点击继续" else "上次播放到此文件 · 点击继续",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             Box(modifier = Modifier.weight(1f)) {
@@ -270,6 +321,8 @@ fun BrowserScreen(
                     FileList(
                         files = uiState.files,
                         currentlyPlayingPath = uiState.currentlyPlayingPath,
+                        lastPlayedPath = lastPlayedFile?.path,
+                        getSavedPosition = { path -> playbackPrefs.getFilePosition(path) },
                         onFileClick = { viewModel.onFileClicked(it, onFolderPlay, onCustomPlay, onCuePlay) },
                         onFileLongClick = { file ->
                             if (file.isDirectory) {
@@ -483,6 +536,8 @@ fun SourceList(
 fun FileList(
     files: List<MusicFile>,
     currentlyPlayingPath: String?,
+    lastPlayedPath: String? = null,
+    getSavedPosition: (String) -> Long = { 0L },
     onFileClick: (MusicFile) -> Unit,
     onFileLongClick: (MusicFile) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -493,6 +548,10 @@ fun FileList(
     LazyColumn(state = listState, modifier = modifier) {
         items(files) { file ->
             val isPlaying = currentlyPlayingPath == file.path
+            val isLastPlayed = !isPlaying && lastPlayedPath == file.path
+            val savedPosMs = remember(file.path, currentlyPlayingPath) {
+                if (!file.isDirectory) getSavedPosition(file.path) else 0L
+            }
             
             // Highlight folder if it contains the playing song
             val isParentOfPlaying = remember(file.path, currentlyPlayingPath) {
@@ -510,19 +569,26 @@ fun FileList(
                                 file.name, 
                                 color = when {
                                     isPlaying -> MaterialTheme.colorScheme.primary
+                                    isLastPlayed -> MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
                                     isParentOfPlaying -> MaterialTheme.colorScheme.primary.copy(alpha = 0.8f) // Highlight parent folder
                                     isUnsupported -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                                     else -> Color.Unspecified
                                 },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                fontWeight = if (isPlaying || isParentOfPlaying) androidx.compose.ui.text.font.FontWeight.Bold else null
+                                fontWeight = if (isPlaying || isLastPlayed || isParentOfPlaying) androidx.compose.ui.text.font.FontWeight.Bold else null
                             ) 
                         },
                         supportingContent = { 
                             if (!file.isDirectory) {
+                                val baseInfo = "${formatSize(file.size)} • ${file.name.substringAfterLast('.', "").uppercase()}"
+                                val progressHint = when {
+                                    savedPosMs > 0L -> " • 已播至 ${formatProgressMs(savedPosMs)}"
+                                    isLastPlayed -> " • 上次播放"
+                                    else -> ""
+                                }
                                 Text(
-                                    "${formatSize(file.size)} • ${file.name.substringAfterLast('.', "").uppercase()}",
+                                    baseInfo + progressHint,
                                     color = if (isUnsupported) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f) else Color.Unspecified
                                 )
                             }
@@ -530,6 +596,7 @@ fun FileList(
                         leadingContent = { 
                             val icon = when {
                                 isPlaying -> Icons.Default.PlayCircleFilled
+                                isLastPlayed -> Icons.Default.History
                                 file.isDirectory -> Icons.Default.Folder
                                 file.name.endsWith(".cue", ignoreCase = true) -> Icons.Default.Description
                                 isMusic(file.name) -> Icons.Default.MusicNote
@@ -537,7 +604,7 @@ fun FileList(
                             }
                             
                             val tint = when {
-                                isPlaying || isParentOfPlaying -> MaterialTheme.colorScheme.primary
+                                isPlaying || isLastPlayed || isParentOfPlaying -> MaterialTheme.colorScheme.primary
                                 isUnsupported -> LocalContentColor.current.copy(alpha = 0.3f)
                                 else -> LocalContentColor.current
                             }
@@ -566,6 +633,18 @@ fun FileList(
                 Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
             }
         }
+    }
+}
+
+private fun formatProgressMs(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val hours = totalSec / 3600
+    val minutes = (totalSec % 3600) / 60
+    val seconds = totalSec % 60
+    return if (hours > 0) {
+        String.format("%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format("%02d:%02d", minutes, seconds)
     }
 }
 

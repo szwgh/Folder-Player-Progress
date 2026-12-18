@@ -32,6 +32,7 @@ data class CachedMetadata(
 class PlaybackPreferences(context: Context) {
     private val prefs = context.getSharedPreferences("playback_prefs", Context.MODE_PRIVATE)
     private val fileProgressPrefs = context.getSharedPreferences("file_progress_prefs", Context.MODE_PRIVATE)
+    private val folderProgressPrefs = context.getSharedPreferences("folder_progress_prefs", Context.MODE_PRIVATE)
     private val gson = Gson()
 
     private fun normalizeMediaKey(mediaKey: String): String {
@@ -40,6 +41,22 @@ class PlaybackPreferences(context: Context) {
         } else {
             mediaKey
         }
+    }
+
+    private fun normalizeFolderKey(folderPath: String): String {
+        return normalizeMediaKey(folderPath).trimEnd('/')
+    }
+
+    fun saveFolderLastMedia(folderPath: String?, mediaId: String?) {
+        if (folderPath.isNullOrBlank() || mediaId.isNullOrBlank()) return
+        folderProgressPrefs.edit()
+            .putString(normalizeFolderKey(folderPath), normalizeMediaKey(mediaId))
+            .apply()
+    }
+
+    fun getFolderLastMedia(folderPath: String?): String? {
+        if (folderPath.isNullOrBlank()) return null
+        return folderProgressPrefs.getString(normalizeFolderKey(folderPath), null)
     }
 
     fun saveFilePosition(mediaKey: String?, position: Long) {
@@ -117,5 +134,6 @@ class PlaybackPreferences(context: Context) {
     fun clearAll() {
         prefs.edit().clear().apply()
         fileProgressPrefs.edit().clear().apply()
+        folderProgressPrefs.edit().clear().apply()
     }
 }
