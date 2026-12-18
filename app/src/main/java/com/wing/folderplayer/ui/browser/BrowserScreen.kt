@@ -310,6 +310,27 @@ fun BrowserScreen(
                 if (uiState.currentPath == "ROOT") {
                     SourceList(
                         sources = uiState.availableSources,
+                        getFolderLastMedia = { source ->
+                            val folderPath = if (source.type == SourceType.LOCAL) {
+                                source.url
+                            } else {
+                                if (!source.path.isNullOrBlank()) {
+                                    "${source.url.trimEnd('/')}/${source.path.trimStart('/')}"
+                                } else source.url
+                            }
+                            playbackPrefs.getFolderLastMedia(folderPath)
+                        },
+                        getSavedPosition = { mediaKey -> playbackPrefs.getFilePosition(mediaKey) },
+                        onResumeSource = { source, lastMedia ->
+                            val folderPath = if (source.type == SourceType.LOCAL) {
+                                source.url
+                            } else {
+                                if (!source.path.isNullOrBlank()) {
+                                    "${source.url.trimEnd('/')}/${source.path.trimStart('/')}"
+                                } else source.url
+                            }
+                            onFolderPlay(source, folderPath, lastMedia)
+                        },
                         onSourceClick = { viewModel.selectSource(it) },
                         onEditSource = { sourceToEdit = it },
                         onDeleteSource = { viewModel.removeSource(it.id) },
@@ -323,6 +344,13 @@ fun BrowserScreen(
                         currentlyPlayingPath = uiState.currentlyPlayingPath,
                         lastPlayedPath = lastPlayedFile?.path,
                         getSavedPosition = { path -> playbackPrefs.getFilePosition(path) },
+                        getFolderLastMedia = { folderPath -> playbackPrefs.getFolderLastMedia(folderPath) },
+                        onResumeFolder = { folder, lastMedia ->
+                            val currentSource = uiState.currentSource
+                            if (currentSource != null) {
+                                onFolderPlay(currentSource, folder.path, lastMedia)
+                            }
+                        },
                         onFileClick = { viewModel.onFileClicked(it, onFolderPlay, onCustomPlay, onCuePlay) },
                         onFileLongClick = { file ->
                             if (file.isDirectory) {
@@ -469,10 +497,57 @@ fun AddWebDavDialog(
     )
 }
 
+@Composable
+fun FolderResumeActionsRow(
+    lastMediaName: String,
+    savedPosMs: Long,
+    onResume: () -> Unit,
+    onEnter: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 56.dp, end = 16.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = if (savedPosMs > 0L) "上次听到: $lastMediaName (${formatProgressMs(savedPosMs)})" else "上次播放: $lastMediaName",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Button(
+                onClick = onResume,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("继播")
+            }
+            OutlinedButton(
+                onClick = onEnter,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("进入")
+            }
+        }
+    }
+}
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun SourceList(
     sources: List<SourceConfig>, 
+    getFolderLastMedia: (SourceConfig) -> String? = { null },
+    getSavedPosition: (String) -> Long = { 0L },
+    onResumeSource: (SourceConfig, String) -> Unit = { _, _ -> },
     onSourceClick: (SourceConfig) -> Unit, 
     onEditSource: (SourceConfig) -> Unit,
     onDeleteSource: (SourceConfig) -> Unit,
@@ -480,53 +555,81 @@ fun SourceList(
     onMoveUp: (SourceConfig) -> Unit,
     onMoveDown: (SourceConfig) -> Unit
 ) {
+    var expandedSourceId by remember { mutableStateOf<String?>(null) }
+
     LazyColumn {
         items(sources) { source ->
             var showMenu by remember { mutableStateOf(false) }
+            val lastMedia = remember(source.id, source.url, source.path) { getFolderLastMedia(source) }
+            val isExpanded = expandedSourceId == source.id && lastMedia != null
             
-            Box {
-                val isCustomSource = !source.id.startsWith("builtin_")
-                ListItem(
-                    headlineContent = { Text(source.name) },
-                    supportingContent = { Text(source.url) },
-                    leadingContent = { Icon(if (source.type == SourceType.LOCAL) Icons.Default.Folder else Icons.Default.Cloud, contentDescription = null) },
-                    modifier = Modifier.combinedClickable(
-                        onClick = { onSourceClick(source) },
-                        onLongClick = { if (isCustomSource) showMenu = true }
+            Column {
+                Box {
+                    val isCustomSource = !source.id.startsWith("builtin_")
+                    ListItem(
+                        headlineContent = { Text(source.name) },
+                        supportingContent = { Text(source.url) },
+                        leadingContent = { Icon(if (source.type == SourceType.LOCAL) Icons.Default.Folder else Icons.Default.Cloud, contentDescription = null) },
+                        modifier = Modifier.combinedClickable(
+                            onClick = {
+                                if (lastMedia != null) {
+                                    expandedSourceId = if (expandedSourceId == source.id) null else source.id
+                                } else {
+                                    onSourceClick(source)
+                                }
+                            },
+                            onLongClick = { if (isCustomSource) showMenu = true }
+                        )
                     )
-                )
-                
-                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                    if (source.type == SourceType.WEBDAV) {
+                    
+                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                        if (source.type == SourceType.WEBDAV) {
+                            DropdownMenuItem(
+                                text = { Text("编辑") }, 
+                                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                onClick = { onEditSource(source); showMenu = false }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("复制") }, 
+                                leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                                onClick = { onDuplicateSource(source); showMenu = false }
+                            )
+                        }
                         DropdownMenuItem(
-                            text = { Text("编辑") }, 
-                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                            onClick = { onEditSource(source); showMenu = false }
+                            text = { Text("上移") }, 
+                            leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null) },
+                            onClick = { onMoveUp(source); showMenu = false }
                         )
                         DropdownMenuItem(
-                            text = { Text("复制") }, 
-                            leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
-                            onClick = { onDuplicateSource(source); showMenu = false }
+                            text = { Text("下移") }, 
+                            leadingIcon = { Icon(Icons.Default.ArrowDownward, contentDescription = null) },
+                            onClick = { onMoveDown(source); showMenu = false }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("删除", color = MaterialTheme.colorScheme.error) }, 
+                            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                            onClick = { onDeleteSource(source); showMenu = false }
                         )
                     }
-                    DropdownMenuItem(
-                        text = { Text("上移") }, 
-                        leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null) },
-                        onClick = { onMoveUp(source); showMenu = false }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("下移") }, 
-                        leadingIcon = { Icon(Icons.Default.ArrowDownward, contentDescription = null) },
-                        onClick = { onMoveDown(source); showMenu = false }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("删除", color = MaterialTheme.colorScheme.error) }, 
-                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                        onClick = { onDeleteSource(source); showMenu = false }
+                }
+                if (isExpanded && lastMedia != null) {
+                    val lastName = lastMedia.substringBefore("#").substringAfterLast('/')
+                    val savedPosMs = remember(lastMedia) { getSavedPosition(lastMedia) }
+                    FolderResumeActionsRow(
+                        lastMediaName = lastName,
+                        savedPosMs = savedPosMs,
+                        onResume = {
+                            expandedSourceId = null
+                            onResumeSource(source, lastMedia)
+                        },
+                        onEnter = {
+                            expandedSourceId = null
+                            onSourceClick(source)
+                        }
                     )
                 }
+                Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
             }
-            Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
         }
     }
 }
@@ -538,12 +641,15 @@ fun FileList(
     currentlyPlayingPath: String?,
     lastPlayedPath: String? = null,
     getSavedPosition: (String) -> Long = { 0L },
+    getFolderLastMedia: (String) -> String? = { null },
+    onResumeFolder: (MusicFile, String) -> Unit = { _, _ -> },
     onFileClick: (MusicFile) -> Unit,
     onFileLongClick: (MusicFile) -> Unit = {},
     modifier: Modifier = Modifier,
     listState: androidx.compose.foundation.lazy.LazyListState
 ) {
     val dateFormatter = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
+    var expandedFolderPath by remember { mutableStateOf<String?>(null) }
     
     LazyColumn(state = listState, modifier = modifier) {
         items(files) { file ->
@@ -552,6 +658,10 @@ fun FileList(
             val savedPosMs = remember(file.path, currentlyPlayingPath) {
                 if (!file.isDirectory) getSavedPosition(file.path) else 0L
             }
+            val folderLastMedia = remember(file.path, currentlyPlayingPath) {
+                if (file.isDirectory) getFolderLastMedia(file.path) else null
+            }
+            val isExpanded = file.isDirectory && expandedFolderPath == file.path && folderLastMedia != null
             
             // Highlight folder if it contains the playing song
             val isParentOfPlaying = remember(file.path, currentlyPlayingPath) {
@@ -613,7 +723,13 @@ fun FileList(
                         },
                         modifier = Modifier.combinedClickable(
                             enabled = !isUnsupported,
-                            onClick = { onFileClick(file) },
+                            onClick = {
+                                if (file.isDirectory && folderLastMedia != null) {
+                                    expandedFolderPath = if (expandedFolderPath == file.path) null else file.path
+                                } else {
+                                    onFileClick(file)
+                                }
+                            },
                             onLongClick = { onFileLongClick(file) }
                         )
                     )
@@ -629,6 +745,22 @@ fun FileList(
                                 .padding(end = 16.dp, bottom = 4.dp)
                         )
                     }
+                }
+                if (isExpanded && folderLastMedia != null) {
+                    val lastName = folderLastMedia.substringBefore("#").substringAfterLast('/')
+                    val folderSavedPosMs = remember(folderLastMedia) { getSavedPosition(folderLastMedia) }
+                    FolderResumeActionsRow(
+                        lastMediaName = lastName,
+                        savedPosMs = folderSavedPosMs,
+                        onResume = {
+                            expandedFolderPath = null
+                            onResumeFolder(file, folderLastMedia)
+                        },
+                        onEnter = {
+                            expandedFolderPath = null
+                            onFileClick(file)
+                        }
+                    )
                 }
                 Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
             }
